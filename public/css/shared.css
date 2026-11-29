@@ -571,7 +571,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 0;
 }
 
-.tts-reading-highlight {
+html.voice-guide-active .tts-reading-highlight {
   outline: 3px solid #FACC15 !important;
   outline-offset: 3px !important;
   box-shadow: 0 0 0 5px rgba(250, 204, 21, 0.28) !important;

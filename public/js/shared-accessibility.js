@@ -13,7 +13,16 @@
   const voiceSupported = 'speechSynthesis' in window &&
     typeof window.SpeechSynthesisUtterance === 'function';
   let preferences = { ...defaults };
-  let readingHighlight = null;
+  let highlightTimer = null;
+  let currentUtterance = null;
+
+  function limpiarResaltadoTTS() {
+    globalThis.clearTimeout(highlightTimer);
+    highlightTimer = null;
+    document.querySelectorAll('.tts-reading-highlight').forEach(element => {
+      element.classList.remove('tts-reading-highlight');
+    });
+  }
 
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
@@ -44,6 +53,8 @@
     root.style.setProperty('--accessibility-font-scale', String(selected.percent / 100));
     root.style.fontSize = `${selected.percent}%`;
     root.classList.toggle('high-contrast', preferences.highContrast);
+    root.classList.toggle('voice-guide-active', preferences.voiceGuide);
+    if (!preferences.voiceGuide) limpiarResaltadoTTS();
     document.querySelectorAll('#accessibility-font-range').forEach(range => {
       range.value = String(selected.level);
       range.style.setProperty('--range-progress', `${((selected.level - 1) / 4) * 100}%`);
@@ -61,11 +72,14 @@
     }));
   }
 
-  function hablar(texto) {
+  function hablar(texto, target = null, permitirDesactivada = false) {
     const contenido = String(texto || '').replace(/\s+/g, ' ').trim().slice(0, 260);
-    if (!preferences.voiceGuide || !contenido || !voiceSupported) return;
+    if ((!preferences.voiceGuide && !permitirDesactivada) || !contenido || !voiceSupported) return;
+    currentUtterance = null;
     window.speechSynthesis.cancel();
+    limpiarResaltadoTTS();
     const utterance = new SpeechSynthesisUtterance(contenido);
+    currentUtterance = utterance;
     utterance.lang = 'es-PE';
     utterance.rate = 0.95;
     const voces = window.speechSynthesis.getVoices();
@@ -75,6 +89,17 @@
       voces.find(v => v.lang?.toLowerCase().startsWith('es-es')) ||
       voces.find(v => v.lang?.toLowerCase().startsWith('es'));
     if (voz) utterance.voice = voz;
+    const alTerminar = () => {
+      if (currentUtterance !== utterance) return;
+      currentUtterance = null;
+      limpiarResaltadoTTS();
+    };
+    utterance.onend = alTerminar;
+    utterance.onerror = alTerminar;
+    if (target && preferences.voiceGuide) {
+      target.classList.add('tts-reading-highlight');
+      highlightTimer = globalThis.setTimeout(limpiarResaltadoTTS, 1400);
+    }
     window.speechSynthesis.speak(utterance);
   }
 
@@ -90,18 +115,10 @@
   }
 
   function leerElemento(target) {
-    if (!target || target.closest('.accessibility-widget')) return;
+    if (!preferences.voiceGuide || !target || target.closest('.accessibility-widget')) return;
     const texto = extraerTextoRelevante(target);
     if (!texto) return;
-    if (readingHighlight) readingHighlight.classList.remove('tts-reading-highlight');
-    readingHighlight = target;
-    target.classList.add('tts-reading-highlight');
-    globalThis.clearTimeout(target.__ttsHighlightTimer);
-    target.__ttsHighlightTimer = globalThis.setTimeout(() => {
-      target.classList.remove('tts-reading-highlight');
-      if (readingHighlight === target) readingHighlight = null;
-    }, 1400);
-    hablar(texto);
+    hablar(texto, target);
   }
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -123,11 +140,7 @@
         if (key === 'voiceGuide' && preferences.voiceGuide && voiceSupported) {
           hablar('Lectura por voz activada. Toca o selecciona cualquier texto o botón para escucharlo.');
         } else if (key === 'voiceGuide' && voiceSupported) {
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance('Lectura por voz desactivada.');
-          utterance.lang = 'es-PE';
-          utterance.rate = 0.95;
-          window.speechSynthesis.speak(utterance);
+          hablar('Lectura por voz desactivada.', null, true);
         }
       });
     });
@@ -155,11 +168,13 @@
     });
 
     document.addEventListener('click', event => {
+      if (!preferences.voiceGuide) return;
       const selector = 'button,a,h1,h2,h3,h4,h5,h6,p,label,span,li,td,th,input,select,textarea,[role="button"],.incident-card,.tipo-card,.card-modern';
       const target = event.target.closest(selector);
       leerElemento(target);
     });
     document.addEventListener('focusin', event => {
+      if (!preferences.voiceGuide) return;
       const target = event.target.closest('button, a, [role="button"], input, select, textarea');
       if (target && !target.closest('.accessibility-widget')) {
         const label = target.getAttribute('aria-label') ||
@@ -170,10 +185,12 @@
     });
 
     document.addEventListener('mouseup', () => {
+      if (!preferences.voiceGuide) return;
       const seleccion = window.getSelection()?.toString().replace(/\s+/g, ' ').trim();
       if (seleccion) hablar(seleccion);
     });
     document.addEventListener('touchend', () => {
+      if (!preferences.voiceGuide) return;
       const seleccion = window.getSelection()?.toString().replace(/\s+/g, ' ').trim();
       if (seleccion) hablar(seleccion);
     });
