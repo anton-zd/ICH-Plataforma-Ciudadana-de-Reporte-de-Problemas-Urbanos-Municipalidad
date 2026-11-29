@@ -95,6 +95,53 @@ CREATE TABLE IF NOT EXISTS public.ciudadano_auth_rate_limits (
   locked_until timestamptz
 );
 
+CREATE TABLE IF NOT EXISTS public.eventos_analitica (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  timestamp timestamptz NOT NULL DEFAULT now(),
+  source text NOT NULL CHECK (source IN ('frontend', 'server', 'backend', 'database')),
+  event text NOT NULL CHECK (event IN (
+    'clic_reportar_emergencia', 'clic_probar_modo_accesible', 'clic_acceso_rol',
+    'clic_pedir_ayuda', 'seleccion_tipo_emergencia', 'confirmar_ubicacion_gps',
+    'confirmar_ubicacion_manual', 'enviar_reporte_emergencia', 'consultar_seguimiento',
+    'confirmar_atencion_ciudadano', 'despachar_unidad', 'cerrar_incidente_operador',
+    'filtrar_historial', 'exportar_historial_excel', 'ver_mapa_calor',
+    'sereno_marcar_en_camino', 'sereno_cerrar_atencion', 'sereno_cambiar_estado_operativo',
+    'accesibilidad_tamano_texto', 'accesibilidad_alto_contraste',
+    'accesibilidad_lectura_voz', 'error_frontend_js',
+    'auth_ciudadano_inicio', 'auth_ciudadano_exitoso', 'auth_ciudadano_rechazado',
+    'http_request', 'db_query'
+  )),
+  status text NOT NULL CHECK (status IN ('ok', 'error', 'inicio')),
+  duration_ms integer CHECK (duration_ms BETWEEN 0 AND 3600000),
+  request_id text NOT NULL DEFAULT '' CHECK (request_id ~ '^([a-f-]{36})?$'),
+  pagina text NOT NULL DEFAULT '' CHECK (pagina IN ('', '/', '/index.html', '/ciudadano.html', '/dashboard.html', '/sereno.html')),
+  elemento text NOT NULL DEFAULT '' CHECK (elemento IN ('', 'violencia', 'robo', 'accidente', 'auxilio', 'otros', 'ciudadano', 'operador', 'sereno', 'Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'SecurityError', 'NetworkError', 'otro'))
+);
+CREATE INDEX IF NOT EXISTS eventos_analitica_source_timestamp_idx
+  ON public.eventos_analitica (source, timestamp DESC);
+ALTER TABLE public.eventos_analitica ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.eventos_analitica FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.eventos_analitica TO authenticated;
+GRANT ALL ON public.eventos_analitica TO service_role;
+DROP POLICY IF EXISTS "operators can read analytics" ON public.eventos_analitica;
+CREATE POLICY "operators can read analytics" ON public.eventos_analitica FOR SELECT TO authenticated
+  USING ((auth.jwt() -> 'app_metadata' ->> 'role') = 'operador');
+DROP POLICY IF EXISTS "operators can import analytics" ON public.eventos_analitica;
+CREATE POLICY "operators can import analytics" ON public.eventos_analitica FOR INSERT TO authenticated
+  WITH CHECK ((auth.jwt() -> 'app_metadata' ->> 'role') = 'operador'
+    AND ((source = 'server' AND event = 'http_request')
+      OR (source = 'database' AND event = 'db_query')));
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime')
+    AND NOT EXISTS (SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public'
+        AND tablename = 'eventos_analitica') THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.eventos_analitica;
+  END IF;
+END;
+$$;
+
 CREATE INDEX IF NOT EXISTS incidentes_ciudadano_dni_idx ON public.incidentes (ciudadano_dni);
 CREATE INDEX IF NOT EXISTS incidentes_unidad_estado_idx ON public.incidentes (unidad_asignada, estado);
 CREATE UNIQUE INDEX IF NOT EXISTS incidentes_unidad_activa_idx

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>Analítica</title>
+  <script>
+    if (parent !== window) {
+      const allowedEvents = new Set([
+        'clic_reportar_emergencia', 'clic_probar_modo_accesible', 'clic_acceso_rol',
+        'clic_pedir_ayuda', 'seleccion_tipo_emergencia', 'confirmar_ubicacion_gps',
+        'confirmar_ubicacion_manual', 'enviar_reporte_emergencia', 'consultar_seguimiento',
+        'confirmar_atencion_ciudadano', 'despachar_unidad', 'cerrar_incidente_operador',
+        'filtrar_historial', 'exportar_historial_excel', 'ver_mapa_calor',
+        'sereno_marcar_en_camino', 'sereno_cerrar_atencion', 'sereno_cambiar_estado_operativo',
+        'accesibilidad_tamano_texto', 'accesibilidad_alto_contraste',
+        'accesibilidad_lectura_voz', 'error_frontend_js'
+      ]);
+      const pages = new Set(['/', '/index.html', '/ciudadano.html', '/dashboard.html', '/sereno.html']);
+      const elements = new Set(['', 'violencia', 'robo', 'accidente', 'auxilio', 'otros',
+        'ciudadano', 'operador', 'sereno', 'Error', 'TypeError', 'ReferenceError',
+        'SyntaxError', 'RangeError', 'SecurityError', 'NetworkError', 'otro']);
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-L0DYTC9G9Z', {
+        debug_mode: true, anonymize_ip: true, send_page_view: false,
+        page_location: location.origin + '/analytics-ga.html', page_referrer: ''
+      });
+      window.addEventListener('message', function (event) {
+        const data = event.data;
+        if (event.source !== parent || event.origin !== location.origin || !data ||
+            !allowedEvents.has(data.event) || !pages.has(data.pagina) ||
+            !elements.has(data.elemento) || !['ok', 'error', 'inicio'].includes(data.status)) return;
+        gtag('event', data.event, {
+          page_path: data.pagina, ui_element: data.elemento, event_status: data.status,
+          page_location: location.origin + '/analytics-ga.html', page_referrer: ''
+        });
+      });
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = 'https://www.googletagmanager.com/gtag/js?id=G-L0DYTC9G9Z';
+      script.referrerPolicy = 'no-referrer';
+      document.head.appendChild(script);
+      parent.postMessage('serenazgo-ga-ready', location.origin);
+    }
+  </script>
+</head>
+<body></body>
+</html>

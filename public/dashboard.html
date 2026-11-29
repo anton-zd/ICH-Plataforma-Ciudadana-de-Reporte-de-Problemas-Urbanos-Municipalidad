@@ -2,6 +2,7 @@
 <html lang="es" dir="ltr">
 <head>
   <meta charset="UTF-8">
+  <script defer src="/js/analytics.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#061A2E">
   <meta name="description" content="Panel de Control y Despacho - Central de Serenazgo Chorrillos">
@@ -387,6 +388,10 @@
             <i class="bi bi-speedometer2"></i>
             <span>Rendimiento</span>
           </button>
+          <button class="nav-item-dashboard" data-view="analitica">
+            <i class="bi bi-graph-up" aria-hidden="true"></i>
+            <span>Analítica Web</span>
+          </button>
         </nav>
 
         <!-- Contenido Central Principal -->
@@ -671,6 +676,37 @@
             </div>
           </section>
 
+          <section class="view hidden" id="view-analitica" aria-labelledby="analitica-titulo">
+            <div class="card-modern p-3 p-lg-4">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <h2 class="h5 fw-bold me-auto mb-0" id="analitica-titulo">Analítica Web</h2>
+                <span class="badge bg-secondary text-wrap" id="analitica-realtime" role="status">Conectando Realtime…</span>
+                <button type="button" class="btn btn-outline-primary" id="analitica-actualizar">Actualizar</button>
+                <button type="button" class="btn btn-outline-primary" id="analitica-importar">Importar CSV/JSONL</button>
+                <input type="file" id="analitica-archivo" hidden accept=".csv,.jsonl,text/csv,application/x-ndjson" aria-label="Archivo de analítica CSV o JSONL">
+                <button type="button" class="btn btn-outline-primary" id="analitica-exportar">Exportar CSV consolidado</button>
+              </div>
+              <p class="small text-muted">Indicadores y gráficos sobre los últimos 200 registros; tabla limitada a 100.</p>
+              <div class="row g-3 mb-4" aria-live="polite">
+                <div class="col-6 col-xl-3"><div class="stat-card-op normal"><div class="stat-value" id="kpi-an-frontend">0</div><div class="stat-label">Frontend</div></div></div>
+                <div class="col-6 col-xl-3"><div class="stat-card-op normal"><div class="stat-value" id="kpi-an-server">0</div><div class="stat-label">Servidor HTTP</div></div></div>
+                <div class="col-6 col-xl-3"><div class="stat-card-op normal"><div class="stat-value" id="kpi-an-backend">0</div><div class="stat-label">Backend</div></div></div>
+                <div class="col-6 col-xl-3"><div class="stat-card-op normal"><div class="stat-value" id="kpi-an-database">0</div><div class="stat-label">SGBD</div></div></div>
+              </div>
+              <div id="analitica-chart-error" class="alert alert-warning hidden" role="status">Gráficos no disponibles; consulta los conteos de texto.</div>
+              <div class="row g-3 mb-4">
+                <div class="col-12 col-xl-6"><div class="card-modern p-3"><h3 class="h6">Frontend</h3><div class="analytics-chart-wrap"><canvas id="grafico-an-frontend" role="img" aria-label="Eventos frontend" aria-describedby="texto-an-frontend"></canvas></div><div id="texto-an-frontend"></div></div></div>
+                <div class="col-12 col-xl-6"><div class="card-modern p-3"><h3 class="h6">Servidor HTTP</h3><div class="analytics-chart-wrap"><canvas id="grafico-an-server" role="img" aria-label="Eventos del servidor" aria-describedby="texto-an-server"></canvas></div><div id="texto-an-server"></div></div></div>
+                <div class="col-12 col-xl-6"><div class="card-modern p-3"><h3 class="h6">Backend</h3><div class="analytics-chart-wrap"><canvas id="grafico-an-backend" role="img" aria-label="Eventos backend" aria-describedby="texto-an-backend"></canvas></div><div id="texto-an-backend"></div></div></div>
+                <div class="col-12 col-xl-6"><div class="card-modern p-3"><h3 class="h6">SGBD</h3><div class="analytics-chart-wrap"><canvas id="grafico-an-database" role="img" aria-label="Eventos de base de datos" aria-describedby="texto-an-database"></canvas></div><div id="texto-an-database"></div></div></div>
+              </div>
+              <div class="d-flex flex-wrap gap-3 mb-3">
+                <div><label for="analitica-fuente" class="form-label">Fuente</label><select id="analitica-fuente" class="form-select"><option value="">Todas</option><option>frontend</option><option>server</option><option>backend</option><option>database</option></select></div>
+                <div><label for="analitica-buscar" class="form-label">Evento o identificador</label><input id="analitica-buscar" type="search" class="form-control"></div>
+              </div>
+              <div class="table-responsive"><table class="table table-hover"><thead><tr><th>Fecha</th><th>Fuente</th><th>Evento</th><th>Estado</th><th>Duración (ms)</th><th>Identificador</th><th>Página</th><th>Elemento</th></tr></thead><tbody id="analitica-tabla"></tbody></table></div>
+            </div>
+          </section>
         </main>
       </div>
     </div>
@@ -781,5 +817,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="/js/dashboard.js"></script>
+  <script src="/js/dashboard-analytics.js"></script>
 </body>
 </html>

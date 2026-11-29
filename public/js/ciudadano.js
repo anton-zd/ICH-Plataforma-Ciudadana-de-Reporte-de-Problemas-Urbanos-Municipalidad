@@ -452,6 +452,7 @@ function obtenerUbicacionActual() {
       if (!state.mapaObj) montarMapaLeaflet(lat, lng);
       state.mapaObj.setView([lat, lng], 16);
       actualizarCoordenadas(lat, lng);
+      window.SerenazgoAnalytics?.track('confirmar_ubicacion_gps');
       const btnManual = document.getElementById('btn-gps-manual');
       if (btnManual) {
         btnManual.classList.remove('active');
@@ -497,6 +498,7 @@ function montarMapaLeaflet(lat, lng) {
   state.mapaObj.on('click', (event) => {
     if (!state.modoSeleccionManual) return;
     actualizarCoordenadas(event.latlng.lat, event.latlng.lng);
+    window.SerenazgoAnalytics?.track('confirmar_ubicacion_manual');
     state.modoSeleccionManual = false;
     const btnManual = document.getElementById('btn-gps-manual');
     if (btnManual) {
@@ -509,6 +511,7 @@ function montarMapaLeaflet(lat, lng) {
   state.markerObj.on('dragend', (e) => {
     const pos = e.target.getLatLng();
     actualizarCoordenadas(pos.lat, pos.lng);
+    window.SerenazgoAnalytics?.track('confirmar_ubicacion_manual');
     showToast('Ubicación ajustada en el mapa', 'info');
   });
 
@@ -1346,6 +1349,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function seleccionarTipoEmergencia(tipo) {
     if (!CATALOGO_TIPOS[tipo]) return;
+    window.SerenazgoAnalytics?.track('seleccion_tipo_emergencia', { elemento: tipo });
     state.tipoSeleccionado = tipo;
     state.modoSeleccionManual = false;
     const btnManual = document.getElementById('btn-gps-manual');
