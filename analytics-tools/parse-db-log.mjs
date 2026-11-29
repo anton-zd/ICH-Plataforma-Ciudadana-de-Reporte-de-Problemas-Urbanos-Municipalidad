@@ -13,7 +13,8 @@ const rows = lines.map((line, index) => {
   const item = Object.fromEntries(headers.map((name, i) => [name, values[i].trim()]));
   const duration = item.duration_ms === '' ? null : Number(item.duration_ms);
   if (item.event !== 'db_query' || !['ok', 'error', 'inicio'].includes(item.status) ||
-      !Number.isFinite(Date.parse(item.timestamp)) || !/^(?:[a-f-]{36})?$/.test(item.request_id) ||
+      !Number.isFinite(Date.parse(item.timestamp)) || !/^(?:[0-9a-f-]{36})?$/i.test(item.request_id) ||
+      /\d{8}/.test(item.request_id) ||
       !(duration === null || (Number.isInteger(duration) && duration >= 0 && duration <= 3600000))) {
     throw new Error(`Registro inválido en línea ${index + 2}.`);
   }

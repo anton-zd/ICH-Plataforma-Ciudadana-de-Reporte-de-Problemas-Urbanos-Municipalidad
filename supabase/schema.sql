@@ -113,10 +113,13 @@ CREATE TABLE IF NOT EXISTS public.eventos_analitica (
   )),
   status text NOT NULL CHECK (status IN ('ok', 'error', 'inicio')),
   duration_ms integer CHECK (duration_ms BETWEEN 0 AND 3600000),
-  request_id text NOT NULL DEFAULT '' CHECK (request_id ~ '^([a-f-]{36})?$'),
+  request_id text NOT NULL DEFAULT '' CHECK (request_id ~* '^([0-9a-f-]{36})?$' AND request_id !~ '[0-9]{8}'),
   pagina text NOT NULL DEFAULT '' CHECK (pagina IN ('', '/', '/index.html', '/ciudadano.html', '/dashboard.html', '/sereno.html')),
   elemento text NOT NULL DEFAULT '' CHECK (elemento IN ('', 'violencia', 'robo', 'accidente', 'auxilio', 'otros', 'ciudadano', 'operador', 'sereno', 'Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'SecurityError', 'NetworkError', 'otro'))
 );
+ALTER TABLE public.eventos_analitica DROP CONSTRAINT IF EXISTS eventos_analitica_request_id_check;
+ALTER TABLE public.eventos_analitica ADD CONSTRAINT eventos_analitica_request_id_check
+  CHECK (request_id ~* '^([0-9a-f-]{36})?$' AND request_id !~ '[0-9]{8}');
 CREATE INDEX IF NOT EXISTS eventos_analitica_source_timestamp_idx
   ON public.eventos_analitica (source, timestamp DESC);
 ALTER TABLE public.eventos_analitica ENABLE ROW LEVEL SECURITY;

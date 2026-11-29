@@ -22,7 +22,7 @@ for (const source of sources) {
     const row = JSON.parse(line);
     if (row.source !== source || !permitted[source].has(row.event) ||
         !['ok', 'error', 'inicio'].includes(row.status) || !Number.isFinite(Date.parse(row.timestamp)) ||
-        !/^(?:[a-f-]{36})?$/.test(row.request_id || '') ||
+        !/^(?:[0-9a-f-]{36})?$/i.test(row.request_id || '') || /\d{8}/.test(row.request_id || '') ||
         !(row.duration_ms == null || (Number.isInteger(row.duration_ms) && row.duration_ms >= 0 && row.duration_ms <= 3600000))) {
       throw new Error(`Registro inválido en ${source}.jsonl:${i + 1}`);
     }

@@ -154,7 +154,8 @@
         if (!eventName || row.event !== eventName || !['ok', 'error', 'inicio'].includes(row.status) ||
             !Number.isFinite(Date.parse(row.timestamp)) ||
             !(duration === null || (Number.isInteger(duration) && duration >= 0 && duration <= 3600000)) ||
-            !/^(?:[a-f-]{36})?$/.test(row.request_id || '')) throw new Error('Archivo con registro inválido.');
+            !/^(?:[0-9a-f-]{36})?$/i.test(row.request_id || '') ||
+            /\d{8}/.test(row.request_id || '')) throw new Error('Archivo con registro inválido.');
         return { timestamp: new Date(row.timestamp).toISOString(), source: row.source, event: eventName,
           status: row.status, duration_ms: duration, request_id: row.request_id || '', pagina: '', elemento: '' };
       });

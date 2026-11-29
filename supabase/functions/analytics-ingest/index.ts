@@ -55,7 +55,8 @@ Deno.serve(async request => {
   if (typeof value.status !== 'string' || !STATUSES.has(value.status) ||
       typeof value.pagina !== 'string' || !PAGES.has(value.pagina) ||
       typeof value.elemento !== 'string' || !ELEMENTS.has(value.elemento) ||
-      typeof value.request_id !== 'string' || !/^(?:[a-f-]{36})?$/.test(value.request_id) ||
+      typeof value.request_id !== 'string' || !/^(?:[0-9a-f-]{36})?$/i.test(value.request_id) ||
+      /\d{8}/.test(value.request_id) ||
       !(value.duration_ms === null ||
         (typeof value.duration_ms === 'number' && Number.isInteger(value.duration_ms) &&
           value.duration_ms >= 0 && value.duration_ms <= 3600000))) {

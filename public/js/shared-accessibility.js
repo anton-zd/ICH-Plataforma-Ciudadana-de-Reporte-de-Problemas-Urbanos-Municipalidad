@@ -148,6 +148,7 @@
     const probarAccesibilidad = document.getElementById('btn-probar-accesibilidad');
     probarAccesibilidad?.addEventListener('click', event => {
       event.stopPropagation();
+      window.SerenazgoAnalytics?.track('clic_probar_modo_accesible');
       preferences.fontLevel = 4;
       preferences.highContrast = true;
       preferences.voiceGuide = voiceSupported;
