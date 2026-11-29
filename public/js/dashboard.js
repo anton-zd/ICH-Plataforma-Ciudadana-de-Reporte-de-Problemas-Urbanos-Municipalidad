@@ -21,6 +21,7 @@ const CAMPOS_LIGEROS_INCIDENTES = COLUMNAS_LIGERAS_INCIDENTES.split(',').map(col
 // ─── Estado Local del Operador ───────────────────────────────────────────────
 const dashboardState = {
   usuarioActual: null,
+  sesionVersion: 0,
   filtroActual: 'todos',
   incidenteSeleccionado: null,
   unidadSeleccionadaId: null,
@@ -39,6 +40,10 @@ const dashboardState = {
   mapaCalor: null,
   heatLayer: null,
   focoAnteriorDetalle: null,
+  focoAnteriorModal: null,
+  incidentesEventosPendientes: null,
+  unidadesEventosPendientes: null,
+  unidadesCarga: null,
 };
 
 // Flota de Unidades de Serenazgo de Chorrillos disponibles para despacho
@@ -101,6 +106,12 @@ function extraerIncidenteLigero(registro) {
 
 function renderizarVistasActivas() {
   renderizarDashboard();
+  if (document.getElementById('view-mapa')?.classList.contains('active')) {
+    inicializarMapaTactico();
+  }
+  if (document.getElementById('view-unidades')?.classList.contains('active')) {
+    renderizarUnidadesGrid();
+  }
   if (document.getElementById('view-historial')?.classList.contains('active')) {
     renderizarHistorial();
   }
@@ -115,9 +126,12 @@ function renderizarVistasActivas() {
   }
 }
 
-function aplicarCambioIncidenteRealtime(payload) {
+function aplicarCambioIncidenteRealtime(payload, aplicarTrasCarga = false) {
+  if (dashboardState.incidentesEventosPendientes && !aplicarTrasCarga) {
+    dashboardState.incidentesEventosPendientes.push(payload);
+  }
   const registro = payload.new || {};
-  if (payload.eventType === 'UPDATE' && registro.confirmacion_ciudadano === 'no_atendido') {
+  if (!aplicarTrasCarga && payload.eventType === 'UPDATE' && registro.confirmacion_ciudadano === 'no_atendido') {
     notify(`⚠️ El ciudadano reporta NO atendido en ${registro.ticket || 'el incidente'}.`, 'error');
   }
   const ticket = registro.ticket || payload.old?.ticket;
@@ -182,14 +196,29 @@ function suscribirNuevosIncidentes() {
 
 async function cargarUnidadesOperativas() {
   if (!supabaseClient) return;
-  const { data, error } = await supabaseClient
-    .from('unidades_operativas')
-    .select('codigo,nombre,sector,estado_operativo,motivo_estado,updated_at')
-    .order('codigo');
-  if (error) throw error;
-  dashboardState.unidadesOperativas = new Map((data || []).map(unidad => [unidad.codigo, unidad]));
-  renderizarUnidadesGrid();
-  actualizarMetricas(obtenerCasos());
+  if (dashboardState.unidadesCarga) return dashboardState.unidadesCarga;
+  const sesionVersion = dashboardState.sesionVersion;
+  const pendientes = [];
+  dashboardState.unidadesEventosPendientes = pendientes;
+  const carga = (async () => {
+    const { data, error } = await supabaseClient
+      .from('unidades_operativas')
+      .select('codigo,nombre,sector,estado_operativo,motivo_estado,updated_at')
+      .order('codigo');
+    if (error) throw error;
+    if (sesionVersion !== dashboardState.sesionVersion) return;
+    dashboardState.unidadesOperativas = new Map((data || []).map(unidad => [unidad.codigo, unidad]));
+    pendientes.forEach(unidad => dashboardState.unidadesOperativas.set(unidad.codigo, unidad));
+    renderizarUnidadesGrid();
+    actualizarMetricas(obtenerCasos());
+  })();
+  dashboardState.unidadesCarga = carga;
+  try {
+    await carga;
+  } finally {
+    if (dashboardState.unidadesCarga === carga) dashboardState.unidadesCarga = null;
+    if (dashboardState.unidadesEventosPendientes === pendientes) dashboardState.unidadesEventosPendientes = null;
+  }
 }
 
 function suscribirUnidadesOperativas() {
@@ -202,7 +231,10 @@ function suscribirUnidadesOperativas() {
       schema: 'public',
       table: 'unidades_operativas'
     }, payload => {
-      if (payload.new?.codigo) dashboardState.unidadesOperativas.set(payload.new.codigo, payload.new);
+      if (payload.new?.codigo) {
+        dashboardState.unidadesEventosPendientes?.push(payload.new);
+        dashboardState.unidadesOperativas.set(payload.new.codigo, payload.new);
+      }
       renderizarUnidadesGrid();
       actualizarMetricas(obtenerCasos());
       if (dashboardState.unidadSeleccionadaId) {
@@ -214,6 +246,9 @@ function suscribirUnidadesOperativas() {
 }
 
 async function cargarIncidentes() {
+  const sesionVersion = dashboardState.sesionVersion;
+  const pendientes = [];
+  dashboardState.incidentesEventosPendientes = pendientes;
   try {
     if (!supabaseClient) {
       throw new Error('No se pudo cargar la librería cliente de Supabase.');
@@ -223,6 +258,7 @@ async function cargarIncidentes() {
       .select(COLUMNAS_LIGERAS_INCIDENTES)
       .order('timestamp', { ascending: false });
     if (error) throw error;
+    if (sesionVersion !== dashboardState.sesionVersion) return false;
     const signature = JSON.stringify((data || []).map(caso => [
       caso.ticket, caso.estado, caso.unidad_asignada, caso.unidad_codigo,
       caso.timestamp, caso.updated_at, caso.atendido_at
@@ -230,11 +266,14 @@ async function cargarIncidentes() {
     const dataChanged = signature !== dashboardState.casesSignature;
     dashboardState.casesSignature = signature;
     dashboardState.casos = data || [];
+    pendientes.forEach(payload => aplicarCambioIncidenteRealtime(payload, true));
     renderizarDashboard();
-    return dataChanged;
+    return dataChanged || pendientes.length > 0;
   } catch (error) {
     console.error('No se pudieron cargar los incidentes desde Supabase:', error);
     throw error;
+  } finally {
+    if (dashboardState.incidentesEventosPendientes === pendientes) dashboardState.incidentesEventosPendientes = null;
   }
 }
 
@@ -244,9 +283,11 @@ async function actualizarDatosDashboard({ actualizarEstadisticas = false } = {})
     return;
   }
   dashboardState.refreshInFlight = true;
+  const sesionVersion = dashboardState.sesionVersion;
 
   try {
     const dataChanged = await cargarIncidentes();
+    if (sesionVersion !== dashboardState.sesionVersion) return false;
     dashboardState.lastLoadError = null;
     if (document.getElementById('view-historial')?.classList.contains('active')) {
       renderizarHistorial();
@@ -258,6 +299,8 @@ async function actualizarDatosDashboard({ actualizarEstadisticas = false } = {})
     if (document.getElementById('view-mapa-calor')?.classList.contains('active')) {
       inicializarMapaCalor();
     }
+    if (document.getElementById('view-mapa')?.classList.contains('active')) inicializarMapaTactico();
+    if (document.getElementById('view-unidades')?.classList.contains('active')) renderizarUnidadesGrid();
     if (dataChanged && document.getElementById('view-rendimiento')?.classList.contains('active')) {
       renderizarRendimiento();
     }
@@ -274,11 +317,13 @@ async function actualizarDatosDashboard({ actualizarEstadisticas = false } = {})
     }
     return false;
   } finally {
-    dashboardState.refreshInFlight = false;
-    const refrescarEstadisticas = dashboardState.pendingStatsRefresh && dashboardState.usuarioActual;
-    dashboardState.pendingStatsRefresh = false;
-    if (refrescarEstadisticas) {
-      void actualizarDatosDashboard({ actualizarEstadisticas: true });
+    if (sesionVersion === dashboardState.sesionVersion) {
+      dashboardState.refreshInFlight = false;
+      const refrescarEstadisticas = dashboardState.pendingStatsRefresh && dashboardState.usuarioActual;
+      dashboardState.pendingStatsRefresh = false;
+      if (refrescarEstadisticas) {
+        void actualizarDatosDashboard({ actualizarEstadisticas: true });
+      }
     }
   }
   return true;
@@ -289,6 +334,7 @@ async function activarSesionOperador(user) {
     throw new Error('Esta cuenta no tiene permisos de operador.');
   }
   dashboardState.usuarioActual = user.id;
+  dashboardState.sesionVersion++;
   document.getElementById('login-screen')?.classList.add('hidden');
   document.getElementById('dashboard-app')?.classList.remove('hidden');
 
@@ -424,13 +470,18 @@ function renderizarDashboard() {
 function actualizarMetricas(todosLosCasos) {
   const activos = todosLosCasos.filter(c => c.estado !== 'atendido' && c.estado !== 'cancelado');
   const prioridadAlta = activos.filter(c => c.tipo === 'violencia' || c.tipo === 'auxilio').length;
-  const atendidos = todosLosCasos.filter(c => c.estado === 'atendido').length;
+  const hoy = fechaLocalComoInput(new Date());
+  const atendidos = todosLosCasos.filter(c => {
+    if (c.estado !== 'atendido' || !c.atendido_at) return false;
+    const fecha = new Date(c.atendido_at);
+    return !Number.isNaN(fecha.getTime()) && fechaLocalComoInput(fecha) === hoy;
+  }).length;
 
   // Unidades asignadas actualmente
   const unidadesOcupadas = new Set(activos.filter(c => ['asignado', 'en_camino'].includes(c.estado)).map(c => c.unidad_asignada || c.unidad_codigo).filter(Boolean));
   const unidadesLibres = UNIDADES_DISPONIBLES.filter(unidad => {
     const operativa = dashboardState.unidadesOperativas.get(unidad.codigo);
-    return !unidadesOcupadas.has(unidad.codigo) && (!operativa || operativa.estado_operativo === 'disponible');
+    return !unidadesOcupadas.has(unidad.codigo) && operativa?.estado_operativo === 'disponible';
   }).length;
 
   const elAlta = document.getElementById('stat-prioridad-alta');
@@ -442,7 +493,7 @@ function actualizarMetricas(todosLosCasos) {
   if (elAlta) elAlta.textContent = prioridadAlta;
   if (elActivos) elActivos.textContent = activos.length;
   if (elAtendidos) elAtendidos.textContent = atendidos;
-  if (elLibres) elLibres.textContent = unidadesLibres;
+  if (elLibres) elLibres.textContent = UNIDADES_DISPONIBLES.some(unidad => !dashboardState.unidadesOperativas.has(unidad.codigo)) ? '—' : unidadesLibres;
   if (elBadgeNav) elBadgeNav.textContent = activos.length;
 }
 
@@ -520,7 +571,7 @@ window.abrirModalAsignacion = function(ticket) {
   const modalPrioridad = document.getElementById('modal-inc-prioridad');
   const btnConfirmar = document.getElementById('btn-confirmar-asignacion');
 
-  if (modalTipo) modalTipo.textContent = `${TIPO_CONFIG[caso.tipo]?.icon || '🚨'} Emergencia por ${caso.tipo.toUpperCase()}`;
+  if (modalTipo) modalTipo.textContent = `${TIPO_CONFIG[caso.tipo]?.icon || '🚨'} Emergencia por ${String(caso.tipo || 'otro').toUpperCase()}`;
   if (modalTicket) modalTicket.textContent = `Código: ${caso.ticket}`;
   document.getElementById('modal-inc-ubicacion').textContent = describirUbicacion(caso);
   renderizarEvidenciaModal(caso);
@@ -549,8 +600,7 @@ window.abrirModalAsignacion = function(ticket) {
     .filter(Boolean));
   const unidadesLibres = UNIDADES_DISPONIBLES.filter(unidad => {
     const operativa = dashboardState.unidadesOperativas.get(unidad.codigo);
-    return !unidadesOcupadas.has(unidad.id) &&
-      (!operativa || operativa.estado_operativo === 'disponible');
+    return !unidadesOcupadas.has(unidad.id) && operativa?.estado_operativo === 'disponible';
   });
   if (unidadesLibres.length === 0) {
     dashboardState.incidenteSeleccionado = null;
@@ -573,7 +623,7 @@ window.abrirModalAsignacion = function(ticket) {
     listEl.innerHTML = unidadesConDistancia.map((u, idx) => {
       const esSugerida = (idx === 0);
       return `
-        <div class="unidad-row ${esSugerida ? 'sugerida selected' : ''}" data-unidad-id="${u.id}" onclick="seleccionarUnidadModal('${u.id}')">
+        <button type="button" class="unidad-row ${esSugerida ? 'sugerida selected' : ''}" data-unidad-id="${u.id}" aria-pressed="${esSugerida}" onclick="seleccionarUnidadModal('${u.id}')">
           <div class="unidad-row-icon"><i class="bi bi-car-front-fill text-primary"></i></div>
           <div class="unidad-row-info">
             <div class="u-nombre">${u.codigo} — ${u.nombre}</div>
@@ -583,7 +633,7 @@ window.abrirModalAsignacion = function(ticket) {
             <div>${u.etaMin} min</div>
             ${esSugerida ? '<span class="sugerida-label">Sugerida</span>' : ''}
           </div>
-        </div>`;
+        </button>`;
     }).join('');
 
     // Preseleccionar la unidad sugerida más cercana
@@ -594,20 +644,28 @@ window.abrirModalAsignacion = function(ticket) {
   }
 
   const modal = document.getElementById('modal-asignar');
-  if (modal) modal.classList.remove('hidden');
-  if ((caso.tiene_foto || caso.tiene_audio || caso.tiene_audio_evidencia) && !caso.foto && !caso.audio) {
-    void cargarEvidenciaModal(ticket);
+  if (modal) {
+    dashboardState.focoAnteriorModal = document.activeElement;
+    modal.classList.remove('hidden');
+    modal.querySelector('button')?.focus();
   }
 };
 
 window.seleccionarUnidadModal = function(unidadId) {
+  const operativa = dashboardState.unidadesOperativas.get(unidadId);
+  const ocupada = obtenerCasos().some(caso =>
+    ['asignado', 'en_camino'].includes(caso.estado) &&
+    (caso.unidad_asignada === unidadId || caso.unidad_codigo === unidadId)
+  );
+  if (ocupada || operativa?.estado_operativo !== 'disponible') {
+    notify('La unidad seleccionada ya no está disponible.', 'error');
+    return;
+  }
   dashboardState.unidadSeleccionadaId = unidadId;
   document.querySelectorAll('.unidad-row').forEach(row => {
-    if (row.getAttribute('data-unidad-id') === unidadId) {
-      row.classList.add('selected');
-    } else {
-      row.classList.remove('selected');
-    }
+    const seleccionada = row.getAttribute('data-unidad-id') === unidadId;
+    row.classList.toggle('selected', seleccionada);
+    row.setAttribute('aria-pressed', String(seleccionada));
   });
 
   const btnConfirmar = document.getElementById('btn-confirmar-asignacion');
@@ -621,7 +679,12 @@ async function confirmarDespacho() {
 
   const ticket = dashboardState.incidenteSeleccionado.ticket;
   const unidad = UNIDADES_DISPONIBLES.find(u => u.id === dashboardState.unidadSeleccionadaId);
-  if (!unidad) {
+  const operativa = unidad && dashboardState.unidadesOperativas.get(unidad.id);
+  const ocupada = unidad && obtenerCasos().some(caso =>
+    ['asignado', 'en_camino'].includes(caso.estado) &&
+    (caso.unidad_asignada === unidad.id || caso.unidad_codigo === unidad.id)
+  );
+  if (!unidad || ocupada || operativa?.estado_operativo !== 'disponible') {
     notify('La unidad seleccionada ya no está disponible.', 'error');
     return;
   }
@@ -679,7 +742,11 @@ window.abrirModalCierre = function(ticket) {
   if (obsEl) obsEl.value = '';
 
   const modal = document.getElementById('modal-cierre');
-  if (modal) modal.classList.remove('hidden');
+  if (modal) {
+    dashboardState.focoAnteriorModal = document.activeElement;
+    modal.classList.remove('hidden');
+    modal.querySelector('button')?.focus();
+  }
 };
 
 async function confirmarCierreIncidente() {
@@ -756,6 +823,10 @@ function cerrarModal(modalId) {
     dashboardState.incidenteSeleccionado = null;
     dashboardState.unidadSeleccionadaId = null;
   }
+  if (['modal-asignar', 'modal-cierre'].includes(modalId)) {
+    if (dashboardState.focoAnteriorModal?.isConnected) dashboardState.focoAnteriorModal.focus();
+    dashboardState.focoAnteriorModal = null;
+  }
 }
 
 // ─── Vistas Secundarias (Mapa, Historial, Estadísticas, Patrullas) ───────────
@@ -828,7 +899,9 @@ function inicializarMapaTactico() {
     dashboardState.markersList.push(marker);
   });
 
-  setTimeout(() => dashboardState.mapaDashboard.invalidateSize(), 200);
+  setTimeout(() => {
+    if (container.clientWidth && container.clientHeight) dashboardState.mapaDashboard.invalidateSize();
+  }, 200);
 }
 
 function inicializarMapaCalor() {
@@ -848,8 +921,10 @@ function inicializarMapaCalor() {
     if (!fecha) return false;
     if (inicio && fecha < new Date(`${inicio}T00:00:00`)) return false;
     if (fin && fecha > new Date(`${fin}T23:59:59.999`)) return false;
-    const lat = Number(caso.ubicacion?.lat);
-    const lng = Number(caso.ubicacion?.lng);
+    if (caso.ubicacion?.lat == null || caso.ubicacion?.lng == null ||
+        caso.ubicacion.lat === '' || caso.ubicacion.lng === '') return false;
+    const lat = Number(caso.ubicacion.lat);
+    const lng = Number(caso.ubicacion.lng);
     return Number.isFinite(lat) && Number.isFinite(lng);
   });
   const puntos = casos.map(caso => [
@@ -874,7 +949,9 @@ function inicializarMapaCalor() {
       <div class="mb-3"><div class="d-flex justify-content-between small fw-bold"><span>${zona}</span><span>${total}</span></div><div class="progress" role="progressbar" aria-label="${zona}: ${total} incidentes" aria-valuemin="0" aria-valuemax="${maximo}" aria-valuenow="${total}"><div class="progress-bar bg-danger" style="width:${(total / maximo) * 100}%"></div></div></div>
     `).join('') + `<div class="border-top pt-3 fw-bold">Total mapeado: ${casos.length}</div>`;
   }
-  setTimeout(() => dashboardState.mapaCalor?.invalidateSize(), 200);
+  setTimeout(() => {
+    if (container.clientWidth && container.clientHeight) dashboardState.mapaCalor?.invalidateSize();
+  }, 200);
 }
 
 function obtenerHistorialFiltrado() {
@@ -1086,18 +1163,20 @@ function renderizarUnidadesGrid() {
   grid.innerHTML = UNIDADES_DISPONIBLES.map(u => {
     const estaOcupada = ocupadasMap.has(u.codigo);
     const operativa = dashboardState.unidadesOperativas.get(u.codigo);
-    const estadoOperativo = operativa?.estado_operativo || 'disponible';
+    const estadoOperativo = operativa?.estado_operativo;
     const manual = estadoOperativo === 'en_intervencion';
     const noDisponible = estadoOperativo === 'no_disponible';
     const badge = estaOcupada || manual
       ? `<span class="badge bg-warning text-dark">En Intervención (Campo)</span>`
+      : !operativa
+        ? `<span class="badge bg-secondary">Estado desconocido</span>`
       : noDisponible
         ? `<span class="badge bg-danger">No Disponible</span>`
         : `<span class="badge bg-success">Disponible</span>`;
     const motivo = operativa?.motivo_estado ? `<small class="text-danger d-block mt-2">${escaparHTML(operativa.motivo_estado)}</small>` : '';
     return `
       <div class="col-12 col-md-6 col-xl-3">
-        <div class="card-modern p-3 border-top border-4 ${estaOcupada ? 'border-warning' : 'border-success'}">
+        <div class="card-modern p-3 border-top border-4 ${estaOcupada || manual ? 'border-warning' : noDisponible ? 'border-danger' : !operativa ? 'border-secondary' : 'border-success'}">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="fw-bold">${u.codigo}</span>
             ${badge}
@@ -1545,6 +1624,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 2. Logout
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    dashboardState.sesionVersion++;
     if (dashboardState.realtimeChannel && supabaseClient) {
       const canal = dashboardState.realtimeChannel;
       dashboardState.realtimeChannel = null;
@@ -1553,7 +1633,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }).catch(error => console.error('Error al cerrar el canal Realtime del operador:', error));
     }
     dashboardState.usuarioActual = null;
+    dashboardState.refreshInFlight = false;
+    dashboardState.incidentesEventosPendientes = null;
+    dashboardState.unidadesEventosPendientes = null;
+    dashboardState.unidadesCarga = null;
     dashboardState.casos = [];
+    dashboardState.unidadesOperativas.clear();
     dashboardState.pendingStatsRefresh = false;
     dashboardState.evidenciasPorTicket.clear();
     if (dashboardState.unidadesRealtimeChannel) {
@@ -1581,8 +1666,16 @@ document.addEventListener('DOMContentLoaded', () => {
     button.setAttribute('aria-busy', 'true');
     button.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span><span>Actualizando…</span>';
     try {
+      let unidadesActualizadas = true;
+      try {
+        await cargarUnidadesOperativas();
+      } catch (error) {
+        unidadesActualizadas = false;
+        console.error('No se pudieron actualizar las unidades operativas:', error);
+        notify(error.message || 'No se pudieron actualizar las unidades operativas.', 'error');
+      }
       const actualizado = await actualizarDatosDashboard({ actualizarEstadisticas: true });
-      if (actualizado) notify('Datos actualizados correctamente.', 'success');
+      if (actualizado && unidadesActualizadas) notify('Datos actualizados correctamente.', 'success');
     } finally {
       button.disabled = false;
       button.removeAttribute('aria-busy');
@@ -1642,8 +1735,26 @@ document.addEventListener('DOMContentLoaded', () => {
   ['btn-cerrar-detalle-historial', 'btn-cerrar-detalle-historial-pie'].forEach(id => {
     document.getElementById(id)?.addEventListener('click', () => cerrarModal('modal-detalle-historial'));
   });
-  document.getElementById('modal-detalle-historial')?.addEventListener('keydown', event => {
-    if (event.key === 'Escape') cerrarModal('modal-detalle-historial');
+  ['modal-asignar', 'modal-cierre', 'modal-detalle-historial'].forEach(id => {
+    document.getElementById(id)?.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cerrarModal(id);
+      } else if (event.key === 'Tab') {
+        const elementos = Array.from(event.currentTarget.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), audio[controls], a[href]'))
+          .filter(elemento => elemento.getClientRects().length);
+        if (!elementos.length) return;
+        const primero = elementos[0];
+        const ultimo = elementos[elementos.length - 1];
+        if (event.shiftKey && document.activeElement === primero) {
+          event.preventDefault();
+          ultimo.focus();
+        } else if (!event.shiftKey && document.activeElement === ultimo) {
+          event.preventDefault();
+          primero.focus();
+        }
+      }
+    });
   });
   const hoy = new Date();
   const haceTreinta = new Date(hoy);

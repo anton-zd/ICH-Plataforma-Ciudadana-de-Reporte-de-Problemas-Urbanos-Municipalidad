@@ -35,6 +35,9 @@ const serenoState = {
   lastLoadError: null,
   unidadOperativa: null,
   unidadRealtimeChannel: null,
+  unidadRevision: 0,
+  asignacionesEventosPendientes: null,
+  focoAnteriorCierre: null,
 };
 
 const COLUMNAS_LIGERAS_INCIDENTES_SERENO = 'id, ticket, ciudadano_dni, tipo, prioridad, ubicacion, referencia, nota_evidencia, tiene_audio, tiene_audio_evidencia, tiene_foto, estado, unidad_asignada, unidad, unidad_codigo, eta_minutos, observaciones, timestamp, updated_at, atendido_at';
@@ -79,14 +82,18 @@ function vibrarAlerta(patron = [120, 60, 120]) {
 
   async function cargarUnidadOperativa() {
     if (!supabaseClient) return null;
+    const sesionVersion = serenoState.sesionVersion;
+    const revision = serenoState.unidadRevision;
     const { data, error } = await supabaseClient
       .from('unidades_operativas')
       .select('codigo,nombre,sector,estado_operativo,motivo_estado,updated_at')
       .eq('codigo', serenoState.agenteCodigo)
       .maybeSingle();
     if (error) throw error;
-    serenoState.unidadOperativa = data || null;
-    sincronizarUIEstadoSereno();
+    if (sesionVersion === serenoState.sesionVersion && revision === serenoState.unidadRevision) {
+      serenoState.unidadOperativa = data || null;
+      sincronizarUIEstadoSereno();
+    }
     return data;
   }
 
@@ -136,7 +143,8 @@ function vibrarAlerta(patron = [120, 60, 120]) {
         .select('codigo,nombre,sector,estado_operativo,motivo_estado,updated_at')
         .maybeSingle();
       if (error) throw error;
-      serenoState.unidadOperativa = data || { ...serenoState.unidadOperativa, estado_operativo: estadoOperativo, motivo_estado: motivoEstado, updated_at: updatedAt };
+      if (!data) throw new Error('No se actualizó la unidad operativa. Verifica tu sesión y permisos.');
+      serenoState.unidadOperativa = data;
       sincronizarUIEstadoSereno();
       mostrarToast('Estado operativo actualizado.', 'success');
     } catch (error) {
@@ -155,9 +163,13 @@ async function verificarAsignacionesAgente() {
   if (serenoState.consultaAsignacionEnCurso) return;
   serenoState.consultaAsignacionEnCurso = true;
   const sesionVersion = serenoState.sesionVersion;
+  const pendientes = [];
+  let aplicoResultado = false;
+  serenoState.asignacionesEventosPendientes = pendientes;
 
   try {
     await cargarUnidadOperativa();
+    if (sesionVersion !== serenoState.sesionVersion) return;
     const { data: miCaso, error } = await supabaseClient
       .from('incidentes')
       .select(COLUMNAS_LIGERAS_INCIDENTES_SERENO)
@@ -176,6 +188,7 @@ async function verificarAsignacionesAgente() {
       return;
     }
     serenoState.lastLoadError = null;
+    aplicoResultado = true;
 
     if (!miCaso) {
       serenoState.incidenteActual = null;
@@ -192,11 +205,16 @@ async function verificarAsignacionesAgente() {
       serenoState.lastLoadError = error.message;
     }
   } finally {
-    serenoState.consultaAsignacionEnCurso = false;
+    if (serenoState.asignacionesEventosPendientes === pendientes) serenoState.asignacionesEventosPendientes = null;
+    if (aplicoResultado && sesionVersion === serenoState.sesionVersion) {
+      pendientes.forEach(payload => aplicarCambioIncidenteRealtime(payload, true));
+    }
+    if (sesionVersion === serenoState.sesionVersion) serenoState.consultaAsignacionEnCurso = false;
   }
 }
 
 async function cargarEvidenciasAsignacion(ticket) {
+  const sesionVersion = serenoState.sesionVersion;
   let evidenciaPromise = serenoState.evidenciasPorTicket.get(ticket);
   if (!evidenciaPromise) {
     evidenciaPromise = supabaseClient
@@ -213,12 +231,14 @@ async function cargarEvidenciasAsignacion(ticket) {
 
   try {
     const data = await evidenciaPromise;
-    if (serenoState.incidenteActivoTicket !== ticket || !serenoState.incidenteActual) return;
+    if (sesionVersion !== serenoState.sesionVersion ||
+        serenoState.incidenteActivoTicket !== ticket || !serenoState.incidenteActual) return;
 
     Object.assign(serenoState.incidenteActual, data);
     renderizarEvidenciasAsignacion(serenoState.incidenteActual);
   } catch (error) {
     serenoState.evidenciasPorTicket.delete(ticket);
+    if (sesionVersion !== serenoState.sesionVersion) return;
     console.error('No se pudieron cargar las evidencias del incidente:', error);
     mostrarToast(error.message || 'No se pudieron cargar las evidencias del incidente.', 'error');
   }
@@ -242,7 +262,10 @@ function aplicarAsignacionAgente(caso) {
   }
 }
 
-function aplicarCambioIncidenteRealtime(payload) {
+function aplicarCambioIncidenteRealtime(payload, aplicarTrasCarga = false) {
+  if (serenoState.asignacionesEventosPendientes && !aplicarTrasCarga) {
+    serenoState.asignacionesEventosPendientes.push(payload);
+  }
   const caso = payload.new || {};
   const ticket = caso.ticket || payload.old?.ticket;
   const esMiUnidad = caso.unidad_asignada === serenoState.agenteCodigo;
@@ -270,6 +293,7 @@ function suscribirUnidadOperativaRealtime() {
       table: 'unidades_operativas',
       filter: `codigo=eq.${serenoState.agenteCodigo}`
     }, payload => {
+      serenoState.unidadRevision++;
       serenoState.unidadOperativa = payload.new || serenoState.unidadOperativa;
       sincronizarUIEstadoSereno();
     })
@@ -335,7 +359,7 @@ function renderizarEmergenciaAsignada(caso) {
     ticketBadge.textContent = caso.ticket;
   }
   if (iconoEl) iconoEl.textContent = ICONOS_EMERGENCIA[caso.tipo] || '🚨';
-  if (titleEl) titleEl.textContent = `EMERGENCIA: ${caso.tipo.toUpperCase()}`;
+  if (titleEl) titleEl.textContent = `EMERGENCIA: ${String(caso.tipo || 'otro').toUpperCase()}`;
   if (descEl) {
     descEl.textContent = `${describirUbicacion(caso)}${caso.referencia ? ` · Referencia: ${caso.referencia}` : ''}`;
   }
@@ -357,7 +381,7 @@ function renderizarEmergenciaAsignada(caso) {
   // Tono acústico y vibración al recibir nueva alerta
   if (esNuevaAlerta) {
     vibrarAlerta([200, 100, 200, 100, 300]);
-    mostrarToast(`🚨 NUEVA ASIGNACIÓN: ${caso.ticket} - ${caso.tipo.toUpperCase()}`, 'error');
+    mostrarToast(`🚨 NUEVA ASIGNACIÓN: ${caso.ticket} - ${String(caso.tipo || 'otro').toUpperCase()}`, 'error');
   }
 
   // Actualizar mapa táctico
@@ -534,6 +558,7 @@ function actualizarMapaSerenazgo(latIncidente, lngIncidente, ticket) {
 
 async function marcarEnCamino() {
   if (!serenoState.incidenteActivoTicket) return;
+  const ticket = serenoState.incidenteActivoTicket;
   const btn = document.getElementById('btn-en-camino');
   if (btn?.disabled) return;
   const textoOriginal = btn?.innerHTML;
@@ -547,15 +572,17 @@ async function marcarEnCamino() {
     const { error } = await supabaseClient
       .from('incidentes')
       .update({ estado: 'en_camino', updated_at: new Date().toISOString() })
-      .eq('ticket', serenoState.incidenteActivoTicket)
+      .eq('ticket', ticket)
       .eq('unidad_asignada', serenoState.agenteCodigo)
       .eq('estado', 'asignado')
       .select('ticket')
       .single();
     if (error) throw error;
     guardado = true;
-    if (serenoState.incidenteActual) serenoState.incidenteActual.estado = 'en_camino';
-    renderizarEmergenciaAsignada(serenoState.incidenteActual);
+    if (serenoState.incidenteActual?.ticket === ticket) {
+      serenoState.incidenteActual.estado = 'en_camino';
+      renderizarEmergenciaAsignada(serenoState.incidenteActual);
+    }
     mostrarToast('🚔 Marcado como "En Camino". Notificado a la Central y al Ciudadano', 'info');
     vibrarAlerta([80]);
   } catch (error) {
@@ -573,11 +600,22 @@ function abrirModalCierreSereno() {
   const modal = document.getElementById('modal-cierre-sereno');
   const obsEl = document.getElementById('cierre-sereno-obs');
   if (obsEl) obsEl.value = '';
-  if (modal) modal.classList.remove('hidden');
+  if (modal) {
+    serenoState.focoAnteriorCierre = document.activeElement;
+    modal.classList.remove('hidden');
+    modal.querySelector('button')?.focus();
+  }
+}
+
+function cerrarModalCierreSereno() {
+  document.getElementById('modal-cierre-sereno')?.classList.add('hidden');
+  if (serenoState.focoAnteriorCierre?.isConnected) serenoState.focoAnteriorCierre.focus();
+  serenoState.focoAnteriorCierre = null;
 }
 
 async function confirmarCierreSereno() {
   if (!serenoState.incidenteActivoTicket) return;
+  const ticket = serenoState.incidenteActivoTicket;
 
   const estadoSelect = document.getElementById('cierre-sereno-estado');
   const obsText = document.getElementById('cierre-sereno-obs');
@@ -602,12 +640,12 @@ async function confirmarCierreSereno() {
         atendido_at: actualizadoAt,
         updated_at: actualizadoAt
       })
-      .eq('ticket', serenoState.incidenteActivoTicket)
+      .eq('ticket', ticket)
       .eq('unidad_asignada', serenoState.agenteCodigo)
       .select('ticket')
       .single();
     if (error) throw error;
-    mostrarToast(`✅ Emergencia ${serenoState.incidenteActivoTicket} cerrada satisfactoriamente`, 'success');
+    mostrarToast(`✅ Emergencia ${ticket} cerrada satisfactoriamente`, 'success');
     vibrarAlerta([100, 50, 150]);
   } catch (error) {
     console.error('No se pudo cerrar el incidente:', error);
@@ -620,10 +658,12 @@ async function confirmarCierreSereno() {
     }
   }
 
-  const modal = document.getElementById('modal-cierre-sereno');
-  if (modal) modal.classList.add('hidden');
-  serenoState.incidenteActual = null;
-  renderizarSinAsignacion();
+  cerrarModalCierreSereno();
+  if (serenoState.incidenteActivoTicket === ticket) {
+    serenoState.incidenteActual = null;
+    renderizarSinAsignacion();
+    renderizarSectorList([]);
+  }
 }
 
 // ─── Lista de Emergencias del Sector ─────────────────────────────────────────
@@ -677,6 +717,7 @@ function escaparHTML(valor) {
 // ─── Control de Pantallas Móviles de Serenazgo ───────────────────────────────
 
 function cambiarPantallaSereno(screenId) {
+  document.querySelectorAll('.sereno-screen.active audio').forEach(audio => audio.pause());
   document.querySelectorAll('.sereno-screen').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.sereno-nav-btn').forEach(b => b.classList.remove('active'));
 
@@ -716,10 +757,13 @@ async function cerrarSesionSereno() {
       serenoState.incidenteActual = null;
       serenoState.incidenteActivoTicket = null;
       serenoState.userId = null;
+      serenoState.consultaAsignacionEnCurso = false;
+      serenoState.asignacionesEventosPendientes = null;
+      serenoState.unidadOperativa = null;
       serenoState.evidenciasPorTicket.clear();
       renderizarSinAsignacion();
       renderizarSectorList([]);
-      document.getElementById('modal-cierre-sereno')?.classList.add('hidden');
+      cerrarModalCierreSereno();
       document.querySelectorAll('.sereno-screen').forEach(screen => screen.classList.remove('active'));
       const login = document.getElementById('screen-login-sereno');
       login?.classList.remove('hidden');
@@ -837,8 +881,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 4. Modal de Cierre de Incidente
   document.getElementById('btn-confirmar-cierre-sereno')?.addEventListener('click', confirmarCierreSereno);
-  document.getElementById('btn-cancelar-cierre-sereno')?.addEventListener('click', () => {
-    document.getElementById('modal-cierre-sereno')?.classList.add('hidden');
+  document.getElementById('btn-cancelar-cierre-sereno')?.addEventListener('click', cerrarModalCierreSereno);
+  document.getElementById('modal-cierre-sereno')?.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cerrarModalCierreSereno();
+    } else if (event.key === 'Tab') {
+      const elementos = Array.from(event.currentTarget.querySelectorAll('button:not([disabled]), select:not([disabled]), textarea:not([disabled])'))
+        .filter(elemento => elemento.getClientRects().length);
+      if (!elementos.length) return;
+      const primero = elementos[0];
+      const ultimo = elementos[elementos.length - 1];
+      if (event.shiftKey && document.activeElement === primero) {
+        event.preventDefault();
+        ultimo.focus();
+      } else if (!event.shiftKey && document.activeElement === ultimo) {
+        event.preventDefault();
+        primero.focus();
+      }
+    }
   });
 
   // 5. Navegación inferior (Bottom Nav)

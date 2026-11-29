@@ -25,6 +25,7 @@ let audioEvidenceDataUrlPromise = Promise.resolve(true);
 // ─── Estado Local del Ciudadano ──────────────────────────────────────────────
 const state = {
   pasoActual: 0, // 0: home, 1: tipo, 2: ubicacion, 3: resumen
+  pantallaVersion: 0,
   tipoSeleccionado: null,
   lat: -12.1611, // Coordenadas centrales de Chorrillos por defecto
   lng: -77.0210,
@@ -47,6 +48,7 @@ const state = {
   fotoBlob: null,
   ticketActual: null,
   ticketSeguimientoActual: null,
+  incidenteSeguimientoActual: null,
   dniActual: null,
   historialIncidentes: [],
   historialRealtimeChannel: null,
@@ -60,7 +62,7 @@ const state = {
   grabandoVoz: false,
   grabandoEvidencia: false,
   envioEnCurso: false,
-  consultaSeguimientoEnCurso: false,
+  seguimientoConsultaVersion: 0,
 };
 
 // Catálogo descriptivo y visual de incidentes
@@ -188,6 +190,20 @@ function optimizarFotoComoDataURL(file) {
  * Gestiona el indicador de pasos superior.
  */
 function mostrarPantalla(screenId) {
+  const pantallaAnterior = document.querySelector('.screen.active');
+  if (pantallaAnterior && pantallaAnterior.id !== screenId) {
+    state.pantallaVersion++;
+    const grabaciones = [state.mediaRecorderVoz, state.mediaRecorderEvidencia];
+    let detenida = false;
+    grabaciones.forEach(recorder => {
+      if (recorder?.state === 'recording') {
+        recorder.stop();
+        detenida = true;
+      }
+    });
+    if (detenida) showToast('Grabación detenida al cambiar de pantalla.', 'info');
+  }
+  document.querySelectorAll('.screen.active audio').forEach(audio => audio.pause());
   const screens = document.querySelectorAll('.screen');
   screens.forEach(s => {
     s.classList.remove('active');
@@ -526,12 +542,20 @@ async function alternarGrabacionVoz() {
 
   let stream;
   const sesionVersion = state.sesionVersion;
+  const pantallaVersion = state.pantallaVersion;
   try {
     state.grabandoVoz = true;
     btn.disabled = true;
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (sesionVersion !== state.sesionVersion) {
       stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    if (pantallaVersion !== state.pantallaVersion) {
+      stream.getTracks().forEach(track => track.stop());
+      state.grabandoVoz = false;
+      btn.disabled = false;
+      showToast('La grabación se canceló al cambiar de pantalla.', 'info');
       return;
     }
     const chunks = [];
@@ -652,10 +676,19 @@ async function alternarGrabacionEvidencia() {
 
   let stream;
   const sesionVersion = state.sesionVersion;
+  const pantallaVersion = state.pantallaVersion;
   try {
+    state.grabandoEvidencia = true;
+    btn.disabled = true;
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (sesionVersion !== state.sesionVersion) {
       stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    if (pantallaVersion !== state.pantallaVersion) {
+      stream.getTracks().forEach(track => track.stop());
+      state.grabandoEvidencia = false;
+      showToast('La grabación se canceló al cambiar de pantalla.', 'info');
       return;
     }
     const chunks = [];
@@ -717,6 +750,8 @@ async function alternarGrabacionEvidencia() {
     state.grabandoEvidencia = false;
     console.error('No se pudo iniciar la grabación de evidencia:', error);
     showToast('No se pudo acceder al micrófono. Verifica los permisos del navegador.', 'error');
+  } finally {
+    if (sesionVersion === state.sesionVersion) btn.disabled = false;
   }
 }
 
@@ -875,18 +910,23 @@ async function consultarEstadoTicket(codigoTicket, notificarNoEncontrado = false
     if (notificarNoEncontrado) showToast('No se pudo conectar con Supabase para consultar el seguimiento.', 'error');
     return false;
   }
-  if (state.consultaSeguimientoEnCurso) return false;
-  state.consultaSeguimientoEnCurso = true;
+  const ticketNormalizado = String(codigoTicket).trim().toUpperCase();
+  const consultaVersion = ++state.seguimientoConsultaVersion;
   const sesionVersion = state.sesionVersion;
 
   try {
     const { data: incidente, error } = await supabaseClient
       .from('incidentes')
       .select('ticket,estado,unidad,unidad_codigo,eta_minutos,confirmacion_ciudadano,confirmacion_comentario,confirmacion_at')
-      .eq('ticket', codigoTicket.trim().toUpperCase())
+      .eq('ticket', ticketNormalizado)
       .single();
+    if (sesionVersion !== state.sesionVersion ||
+        consultaVersion !== state.seguimientoConsultaVersion ||
+        state.ticketSeguimientoActual !== ticketNormalizado) return false;
     if (error) {
       console.error('No se pudo consultar el seguimiento:', error);
+      const badge = document.getElementById('badge-estado');
+      if (badge) badge.textContent = 'NO DISPONIBLE';
       if (notificarNoEncontrado) {
         showToast(error.code === 'PGRST116'
           ? `El ticket ${codigoTicket} no fue encontrado`
@@ -895,17 +935,17 @@ async function consultarEstadoTicket(codigoTicket, notificarNoEncontrado = false
       return false;
     }
 
-    if (sesionVersion !== state.sesionVersion) return false;
     renderizarEstadoTicket(incidente);
     return true;
   } catch (error) {
+    if (sesionVersion !== state.sesionVersion || consultaVersion !== state.seguimientoConsultaVersion) return false;
     console.error('No se pudo consultar el seguimiento:', error);
+    const badge = document.getElementById('badge-estado');
+    if (badge) badge.textContent = 'NO DISPONIBLE';
     if (notificarNoEncontrado) {
       showToast('No se pudo consultar el estado. Inténtalo nuevamente.', 'error');
     }
     return false;
-  } finally {
-    state.consultaSeguimientoEnCurso = false;
   }
 }
 
@@ -935,6 +975,12 @@ function renderizarConfirmacionCiudadano(incidente) {
 }
 
 function renderizarEstadoTicket(incidente) {
+  incidente = {
+    ...(incidente.ticket && state.incidenteSeguimientoActual?.ticket === incidente.ticket
+      ? state.incidenteSeguimientoActual : {}),
+    ...incidente
+  };
+  state.incidenteSeguimientoActual = incidente.ticket ? incidente : null;
   renderizarConfirmacionCiudadano(incidente);
   const badgeEstado = document.getElementById('badge-estado');
   if (badgeEstado) {
@@ -971,10 +1017,21 @@ function renderizarEstadoTicket(incidente) {
   }
 }
 
-function activarMonitoreoSeguimiento(ticket) {
+function seleccionarTicketSeguimiento(ticket) {
   const ticketNormalizado = String(ticket || '').trim().toUpperCase();
-  if (!ticketNormalizado) return;
+  if (!ticketNormalizado) return '';
+  if (state.ticketSeguimientoActual !== ticketNormalizado) {
+    renderizarEstadoTicket({ estado: '', unidad: null, unidad_codigo: null });
+    const badge = document.getElementById('badge-estado');
+    if (badge) badge.textContent = 'CONSULTANDO';
+  }
   state.ticketSeguimientoActual = ticketNormalizado;
+  return ticketNormalizado;
+}
+
+function activarMonitoreoSeguimiento(ticket) {
+  const ticketNormalizado = seleccionarTicketSeguimiento(ticket);
+  if (!ticketNormalizado) return;
   if (state.dniActual) suscribirHistorialRealtime();
   void consultarEstadoTicket(ticketNormalizado, true);
 }
@@ -994,7 +1051,7 @@ async function confirmarAtencionCiudadana(confirmacion) {
   si?.setAttribute('disabled', 'disabled');
   no?.setAttribute('disabled', 'disabled');
   try {
-    const { error } = await supabaseClient
+    const { data, error } = await supabaseClient
       .from('incidentes')
       .update({
         confirmacion_ciudadano: confirmacion,
@@ -1002,8 +1059,11 @@ async function confirmarAtencionCiudadana(confirmacion) {
         confirmacion_at: fecha,
         updated_at: fecha
       })
-      .eq('ticket', ticket);
+      .eq('ticket', ticket)
+      .select('ticket')
+      .maybeSingle();
     if (error) throw error;
+    if (!data) throw new Error('No se pudo confirmar la atención. Verifica el estado del ticket y tu sesión.');
     await consultarEstadoTicket(ticket, true);
     await cargarHistorialCiudadano();
     const mensaje = confirmacion === 'confirmado'
@@ -1141,14 +1201,15 @@ function aplicarIncidenteHistorialRealtime(payload, aplicarTrasCarga = false) {
     Object.assign(state.historialIncidentes[indice], incidenteLigero);
   } else if (payload.eventType === 'INSERT') {
     state.historialIncidentes.push(incidenteLigero);
-  } else {
-    return;
   }
   state.historialIncidentes.sort((a, b) =>
     new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime()
   );
   renderizarHistorialCiudadano();
-  if (ticket === state.ticketSeguimientoActual) renderizarEstadoTicket(incidenteLigero);
+  if (ticket === state.ticketSeguimientoActual) {
+    state.seguimientoConsultaVersion++;
+    renderizarEstadoTicket(incidenteLigero);
+  }
 }
 
 function suscribirHistorialRealtime() {
@@ -1281,13 +1342,6 @@ document.addEventListener('DOMContentLoaded', () => {
       seleccionarTipoEmergencia(tipo);
     });
 
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        const tipo = card.getAttribute('data-tipo');
-        seleccionarTipoEmergencia(tipo);
-      }
-    });
   });
 
   function seleccionarTipoEmergencia(tipo) {
@@ -1500,7 +1554,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (button.disabled) return;
-    state.ticketSeguimientoActual = ticket.toUpperCase();
+    seleccionarTicketSeguimiento(ticket);
     suscribirHistorialRealtime();
     const original = button.innerHTML;
     button.disabled = true;
@@ -1620,6 +1674,8 @@ document.addEventListener('DOMContentLoaded', () => {
       state.dniActual = null;
       state.ticketActual = null;
       state.ticketSeguimientoActual = null;
+      state.incidenteSeguimientoActual = null;
+      state.seguimientoConsultaVersion++;
       state.historialIncidentes = [];
       state.historialEventosPendientes = [];
       state.historialError = null;

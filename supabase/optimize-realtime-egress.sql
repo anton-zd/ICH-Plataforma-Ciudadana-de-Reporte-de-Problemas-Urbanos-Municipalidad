@@ -53,7 +53,8 @@ BEGIN
         id, ticket, ciudadano_dni, tipo, prioridad, ubicacion, referencia,
         nota_evidencia, tiene_audio, tiene_audio_evidencia, tiene_foto,
         estado, unidad_asignada, unidad, unidad_codigo, eta_minutos,
-        observaciones, timestamp, updated_at, atendido_at
+        observaciones, timestamp, updated_at, atendido_at,
+        confirmacion_ciudadano, confirmacion_comentario, confirmacion_at
       )
     $command$;
   ELSE
@@ -62,7 +63,8 @@ BEGIN
         id, ticket, ciudadano_dni, tipo, prioridad, ubicacion, referencia,
         nota_evidencia, tiene_audio, tiene_audio_evidencia, tiene_foto,
         estado, unidad_asignada, unidad, unidad_codigo, eta_minutos,
-        observaciones, timestamp, updated_at, atendido_at
+        observaciones, timestamp, updated_at, atendido_at,
+        confirmacion_ciudadano, confirmacion_comentario, confirmacion_at
       ) WHERE (%s)',
       filtro_incidentes
     );

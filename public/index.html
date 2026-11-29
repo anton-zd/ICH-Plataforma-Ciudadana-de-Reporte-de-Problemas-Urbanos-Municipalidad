@@ -230,6 +230,7 @@
 
     .hero-title {
       font-size: clamp(2.4rem, 5.5vw, 4.2rem);
+      overflow-wrap: anywhere;
       font-weight: 900;
       line-height: 1.1;
       margin-bottom: 1.25rem;
@@ -264,6 +265,7 @@
       border: 3px solid rgba(255, 255, 255, 0.3);
       min-height: 58px;
       min-width: 260px;
+      max-width: 100%;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -574,6 +576,24 @@
       font-size: 1.5rem;
       color: var(--color-gold);
     }
+    .feature-pill > div {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 575.98px) {
+      .section-title, .beneficiary-desc, .accessibility-banner {
+        overflow-wrap: anywhere;
+      }
+      .accessibility-banner {
+        padding: 1.25rem;
+      }
+      html[data-accessibility-font-level="3"] .hero-stats .col-6,
+      html[data-accessibility-font-level="4"] .hero-stats .col-6,
+      html[data-accessibility-font-level="5"] .hero-stats .col-6 {
+        width: 100%;
+      }
+    }
 
     /* ─── 5. Footer Institucional ───────────────────────────── */
     .footer-custom {
@@ -755,8 +775,7 @@
 
             <p class="hero-lead">
               Eliminamos barreras de alfabetización digital y reducimos al mínimo el tiempo de despacho. 
-              Reporta cualquier emergencia en <strong>menos de 3 toques</strong>, con geolocalización automática 
-              por GPS, notas de voz y sin necesidad de registros obligatorios.
+              Reporta una emergencia con geolocalización por GPS y notas de voz, accediendo con tu DNI y PIN.
             </p>
 
             <!-- Botón CTA Gigante y Accesible (mínimo 48x48px) -->
@@ -776,14 +795,14 @@
               <div class="row g-4 justify-content-center">
                 <div class="col-6 col-md-3">
                   <div class="hero-stat-item">
-                    <div class="hero-stat-number">≤ 3</div>
-                    <div class="hero-stat-label">Toques para pedir auxilio</div>
+                    <div class="hero-stat-number">SOS</div>
+                    <div class="hero-stat-label">Acceso al reporte de auxilio</div>
                   </div>
                 </div>
                 <div class="col-6 col-md-3">
                   <div class="hero-stat-item">
-                    <div class="hero-stat-number">100%</div>
-                    <div class="hero-stat-label">Anónimo y sin registro</div>
+                    <div class="hero-stat-number">DNI</div>
+                    <div class="hero-stat-label">Acceso con DNI y PIN</div>
                   </div>
                 </div>
                 <div class="col-6 col-md-3">
@@ -795,7 +814,7 @@
                 <div class="col-6 col-md-3">
                   <div class="hero-stat-item">
                     <div class="hero-stat-number">WCAG</div>
-                    <div class="hero-stat-label">Accesibilidad Nivel AA</div>
+                    <div class="hero-stat-label">Funciones de accesibilidad</div>
                   </div>
                 </div>
               </div>
@@ -1004,7 +1023,7 @@
               <span class="text-warning fw-bold text-uppercase letter-spacing-1 d-block mb-2">Compromiso Social</span>
               <h2 class="text-white fw-bold mb-3 display-6">Tecnología Sin Barreras para Chorrillos</h2>
               <p class="text-light opacity-90 mb-4 fs-5">
-                Desarrollado bajo los estándares internacionales <strong>WCAG 2.1 Nivel AA</strong> para que cualquier vecino, 
+                Diseñado tomando como referencia <strong>WCAG 2.1</strong> para que cualquier vecino,
                 sin importar su edad, nivel de instrucción o capacidades físicas, pueda recibir auxilio inmediato.
               </p>
               <button id="btn-probar-accesibilidad" type="button" class="btn btn-warning text-dark fw-bold px-4 py-3 rounded-pill" aria-pressed="false">
@@ -1045,8 +1064,8 @@
                   <div class="feature-pill">
                     <i class="bi bi-incognito" aria-hidden="true"></i>
                     <div>
-                      <strong class="text-white d-block">100% Confidencial</strong>
-                      <small class="text-light opacity-75">Sin recopilar datos personales</small>
+                      <strong class="text-white d-block">Acceso personal</strong>
+                      <small class="text-light opacity-75">Ingreso con DNI y PIN</small>
                     </div>
                   </div>
                 </div>
@@ -1062,7 +1081,7 @@
          ════════════════════════════════════════════════════════ -->
     <footer class="footer-custom" id="contacto">
       <div class="container">
-        <div class="row g-5">
+        <div class="row g-4">
           <!-- Columna 1: Identidad Institucional -->
           <div class="col-12 col-lg-4">
             <img src="img/logo-municipalidad.png" alt="Municipalidad de Chorrillos" class="footer-logo">

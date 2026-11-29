@@ -92,13 +92,23 @@
       justify-content: center;
       user-select: none;
     }
-    .tipo-card:hover, .tipo-card:focus-visible {
+    .tipo-card:hover, .tipo-card:focus-within {
       transform: translateY(-2px);
       box-shadow: 0 8px 24px rgba(10, 37, 64, 0.1);
       border-color: var(--color-border-dark);
     }
     .tipo-card:active {
       transform: scale(0.97);
+    }
+    .tipo-select-btn {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      border-radius: inherit;
+      background: transparent;
+      z-index: 1;
     }
 
     .tipo-card .tipo-icon {
@@ -277,6 +287,7 @@
       padding: 1.25rem 1.5rem;
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 1rem;
       margin-top: 1rem;
       box-shadow: var(--shadow-md);
@@ -393,7 +404,7 @@
            ══════════════════════════════════════════════════════ -->
       <section class="screen text-center justify-content-center" id="screen-home" aria-labelledby="home-title">
         <div class="my-auto py-3">
-          <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-2 fw-bold text-uppercase mb-3 d-inline-block">
+          <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-2 fw-bold text-uppercase text-wrap mb-3 d-inline-block">
             <i class="bi bi-geo-alt-fill me-1"></i> Auxilio Inmediato Chorrillos
           </span>
 
@@ -433,7 +444,8 @@
 
         <div class="tipo-grid" role="group" aria-label="Tipos de incidente disponibles">
           <!-- Violencia (Prioridad Alta) -->
-          <div class="tipo-card tipo-violencia" data-tipo="violencia" role="button" tabindex="0" aria-label="Reportar Violencia o Agresión - Prioridad Alta">
+          <div class="tipo-card tipo-violencia" data-tipo="violencia">
+            <button type="button" class="tipo-select-btn" aria-label="Reportar Violencia o Agresión - Prioridad Alta"></button>
             <span class="badge-prioridad">⚡ Alta</span>
             <img class="tipo-icon" src="img/icon-violencia.png" alt="">
             <div class="tipo-name">Violencia</div>
@@ -444,7 +456,8 @@
           </div>
 
           <!-- Robo -->
-          <div class="tipo-card tipo-robo" data-tipo="robo" role="button" tabindex="0" aria-label="Reportar Robo o Asalto">
+          <div class="tipo-card tipo-robo" data-tipo="robo">
+            <button type="button" class="tipo-select-btn" aria-label="Reportar Robo o Asalto"></button>
             <img class="tipo-icon" src="img/icon-robo.png" alt="">
             <div class="tipo-name">Robo</div>
             <div class="tipo-desc">Asalto, hurto o robo en curso</div>
@@ -454,7 +467,8 @@
           </div>
 
           <!-- Accidente -->
-          <div class="tipo-card tipo-accidente" data-tipo="accidente" role="button" tabindex="0" aria-label="Reportar Accidente de Tránsito">
+          <div class="tipo-card tipo-accidente" data-tipo="accidente">
+            <button type="button" class="tipo-select-btn" aria-label="Reportar Accidente de Tránsito"></button>
             <img class="tipo-icon" src="img/icon-accidente.png" alt="">
             <div class="tipo-name">Accidente</div>
             <div class="tipo-desc">Choque, atropello o incidente vial</div>
@@ -464,7 +478,8 @@
           </div>
 
           <!-- Auxilio (Prioridad Alta) -->
-          <div class="tipo-card tipo-auxilio" data-tipo="auxilio" role="button" tabindex="0" aria-label="Pedir Auxilio o Urgencia Médica - Prioridad Alta">
+          <div class="tipo-card tipo-auxilio" data-tipo="auxilio">
+            <button type="button" class="tipo-select-btn" aria-label="Pedir Auxilio o Urgencia Médica - Prioridad Alta"></button>
             <span class="badge-prioridad">⚡ Alta</span>
             <img class="tipo-icon" src="img/icon-auxilio.png" alt="">
             <div class="tipo-name">Auxilio</div>
@@ -475,7 +490,8 @@
           </div>
 
           <!-- Otras situaciones -->
-          <div class="tipo-card tipo-otros" data-tipo="otros" role="button" tabindex="0" aria-label="Reportar otras situaciones no contempladas">
+          <div class="tipo-card tipo-otros" data-tipo="otros">
+            <button type="button" class="tipo-select-btn" aria-label="Reportar otras situaciones no contempladas"></button>
             <img class="tipo-icon" src="img/icon-otros.png" alt="">
             <div class="tipo-name">Otros</div>
             <div class="tipo-desc">Situaciones no contempladas</div>

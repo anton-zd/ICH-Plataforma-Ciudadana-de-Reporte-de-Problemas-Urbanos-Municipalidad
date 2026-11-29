@@ -202,6 +202,7 @@ h1, h2, h3, h4, h5, h6 {
 .ciudadano-historial-heading,
 .ciudadano-historial-card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
@@ -521,6 +522,8 @@ h1, h2, h3, h4, h5, h6 {
   right: 0;
   bottom: calc(100% + 0.65rem);
   width: min(90vw, 360px);
+  max-height: calc(100vh - 52px - 2.85rem);
+  overflow-y: auto;
   display: grid;
   gap: 0.5rem;
   padding: 1rem;
@@ -767,6 +770,37 @@ html.high-contrast button[aria-pressed="true"] {
   color: #000000 !important;
 }
 
+html.high-contrast body button:hover *,
+html.high-contrast body button[aria-pressed="true"] * {
+  color: #000000 !important;
+}
+
+html.high-contrast body .unidad-row .u-nombre,
+html.high-contrast body .unidad-row .u-detalle {
+  color: #FFFFFF !important;
+}
+
+html.high-contrast body .unidad-row:hover,
+html.high-contrast body .unidad-row[aria-pressed="true"] {
+  background: #000000 !important;
+}
+
+html.high-contrast body .unidad-row:hover *,
+html.high-contrast body .unidad-row[aria-pressed="true"] * {
+  color: #FFFFFF !important;
+}
+
+html.high-contrast body .tipo-select-btn,
+html.high-contrast body .tipo-select-btn:hover {
+  background: transparent !important;
+  border: 0 !important;
+}
+
+html.high-contrast body .tipo-card .tipo-name,
+html.high-contrast body .tipo-card .tipo-desc {
+  color: #FFFFFF !important;
+}
+
 html.high-contrast :focus-visible {
   outline: 4px solid #FFFF00 !important;
   outline-offset: 3px !important;
@@ -789,6 +823,19 @@ html.high-contrast body .demo-role-link.active {
   .accessibility-widget {
     right: 0.6rem;
     bottom: 0.6rem;
+  }
+}
+
+@media (max-width: 400px) {
+  html[data-accessibility-font-level="4"] .timeline-stepper,
+  html[data-accessibility-font-level="5"] .timeline-stepper {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  html[data-accessibility-font-level="4"] .timeline-stepper::before,
+  html[data-accessibility-font-level="5"] .timeline-stepper::before {
+    display: none;
   }
 }
 
